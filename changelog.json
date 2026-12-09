@@ -6,6 +6,16 @@
 			"changes": [
 				{
 					"kind": "changed",
+					"summary": "Accepts @absolutejs/auth 0.110.1 as a peer"
+				}
+			],
+			"date": "2026-12-09",
+			"version": "0.2.2"
+		},
+		{
+			"changes": [
+				{
+					"kind": "changed",
 					"summary": "Relicensed under the Business Source License 1.1; earlier versions keep their MIT license"
 				}
 			],
