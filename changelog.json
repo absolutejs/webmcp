@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Relicensed under the Business Source License 1.1; earlier versions keep their MIT license"
+				}
+			],
+			"date": "2026-12-09",
+			"version": "0.2.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Check tool hints against a trusted effect catalog and support server-enforced passkey approvals, one-use Agency leases and per-user action limits.",
 					"symbols": [

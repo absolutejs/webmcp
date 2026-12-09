@@ -1,9 +1,9 @@
 {
   "name": "@absolutejs/webmcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Secure WebMCP registration, policy, audit, and test adapters for browser-native AI agent actions.",
   "type": "module",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "author": "Alex Kahn",
   "repository": {
     "type": "git",
