@@ -5,6 +5,24 @@
 		{
 			"changes": [
 				{
+					"kind": "breaking",
+					"migration": {
+						"instruction": "Upgrade @absolutejs/agency to 0.8.0 and @absolutejs/auth to 0.111.0 alongside this release.",
+						"manual": true
+					},
+					"summary": "@absolutejs/agency peer floor raised to 0.8.0 and @absolutejs/auth peer to >=0.111.0 <0.112.0: both moved to drizzle-orm 1.0.0-rc.6, so an app installs one copy of each",
+					"symbols": [
+						"createWebMcpActionServer",
+						"WebMcpServerSession"
+					]
+				}
+			],
+			"date": "2026-12-10",
+			"version": "0.3.0"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Builds its manifest settings schema and validates tool input with typebox 1.x, which @absolutejs/manifest 0.10 requires; with @sinclair/typebox the settings schema was not recognised by the manifest runtime. WebMcpTool now takes typebox 1.x schemas, and a WebMcpTool<any> keeps an any-typed execute input",
 					"symbols": [
