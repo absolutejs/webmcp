@@ -1,10 +1,16 @@
 import type { WebMcpEffectCatalog } from "./effects";
-import type { Static, TSchema } from "@sinclair/typebox";
+import type { Static, TSchema } from "typebox";
 
 export type WebMcpAnnotations = {
   readOnlyHint?: boolean;
   untrustedContentHint?: boolean;
 };
+
+// An any-typed schema (as in WebMcpTool<any, any>) keeps an any-typed input;
+// typebox 1.x resolves Static<any> to unknown, which no execute callback accepts.
+type WebMcpToolInput<Schema extends TSchema> = 0 extends 1 & Schema
+  ? any
+  : Static<Schema>;
 
 export type WebMcpTool<
   Schema extends TSchema = TSchema,
@@ -15,7 +21,7 @@ export type WebMcpTool<
   description: string;
   outputSchema?: Result;
   execute: (
-    input: Static<Schema>,
+    input: WebMcpToolInput<Schema>,
     options: { signal: AbortSignal },
   ) => Promise<Output> | Output;
   inputSchema: Schema;

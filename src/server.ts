@@ -14,7 +14,7 @@ import type { Algorithm, Store } from "@absolutejs/rate-limit/core";
 import { createWebMcpEffectCatalog, type WebMcpCatalogAction } from "./effects";
 import type { WebMcpAnnotations } from "./types";
 import { assertWebMcpInput } from "./validate";
-import type { TSchema } from "@sinclair/typebox";
+import type { TSchema } from "typebox";
 import { createHash } from "./stable";
 
 export type WebMcpServerSession = { sessionId: string; actor: AgentActor };

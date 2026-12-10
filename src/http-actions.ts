@@ -1,6 +1,7 @@
 import { createHash } from "./stable";
 import type { WebMcpEffectCatalog } from "./effects";
-import { FormatRegistry, Kind, type TSchema } from "@sinclair/typebox";
+import type { TSchema } from "typebox";
+import { Format } from "typebox/format";
 import { createWebMcpRegistry } from "./registry";
 import type {
   WebMcpAnnotations,
@@ -14,6 +15,7 @@ const DEFAULT_MAX_RESPONSE_BYTES = 1_000_000;
 const MAX_TOOLS = 128;
 const JSON_MEDIA_TYPE = "application/json";
 const TYPEBOX_KIND = "x-absolutejs-typebox-kind";
+const KIND = "~kind";
 
 export type WebMcpHttpActionDescriptor = {
   annotations?: WebMcpAnnotations;
@@ -185,7 +187,7 @@ const serializedSchema = (value: unknown): unknown => {
       key,
       serializedSchema(item),
     ]),
-    ...(typeof schema[Kind] === "string" ? [[TYPEBOX_KIND, schema[Kind]]] : []),
+    ...(typeof schema[KIND] === "string" ? [[TYPEBOX_KIND, schema[KIND]]] : []),
   ]);
 };
 
@@ -193,15 +195,12 @@ const runtimeSchema = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(runtimeSchema);
   if (typeof value !== "object" || value === null) return value;
   const source = value as Record<string, unknown>;
-  const kind = source[TYPEBOX_KIND];
-  const entries = Object.entries(source)
-    .filter(([key]) => key !== TYPEBOX_KIND)
-    .map(([key, item]) => [key, runtimeSchema(item)]);
 
-  return {
-    ...Object.fromEntries(entries),
-    ...(typeof kind === "string" ? { [Kind]: kind } : {}),
-  };
+  return Object.fromEntries(
+    Object.entries(source)
+      .filter(([key]) => key !== TYPEBOX_KIND && key !== KIND)
+      .map(([key, item]) => [key, runtimeSchema(item)]),
+  );
 };
 
 const validateTools = (tools: WebMcpHttpActionDescriptor[]) => {
@@ -421,7 +420,7 @@ const mountHttpActions = async (options: BootstrapOptions) => {
   );
   options.signal?.throwIfAborted();
   for (const [name, check] of Object.entries(options.formats ?? {}))
-    if (!FormatRegistry.Has(name)) FormatRegistry.Set(name, check);
+    if (!Format.Has(name)) Format.Set(name, check);
   const tools = createWebMcpHttpActionTools({
     actionBasePath: options.actionBasePath,
     approval: options.approval,

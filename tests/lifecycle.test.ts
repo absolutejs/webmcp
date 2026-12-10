@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import {
   bootstrapWebMcpHttpActions,
   createWebMcpHttpProjectionDocument,
@@ -11,8 +11,8 @@ import {
 const descriptor = {
   name: "project.summary",
   description: "Read a project summary.",
-  inputSchema: Type.Object({}),
-  outputSchema: Type.Object({ id: Type.String() }),
+  inputSchema: { ...Type.Object({}) },
+  outputSchema: { ...Type.Object({ id: Type.String() }) },
 };
 const manifest = createWebMcpHttpProjectionDocument([descriptor]);
 const base = {

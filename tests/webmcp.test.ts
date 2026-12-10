@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import {
   bootstrapWebMcpHttpActions,
   createWebMcpHttpProjectionDocument,
@@ -159,10 +159,12 @@ describe("same-origin HTTP action projection", () => {
                 untrustedContentHint: true,
               },
               description: "Read one project.",
-              inputSchema: Type.Object(
-                { projectId: Type.String({ format: "uuid" }) },
-                { additionalProperties: false },
-              ),
+              inputSchema: {
+                ...Type.Object(
+                  { projectId: Type.String({ format: "uuid" }) },
+                  { additionalProperties: false },
+                ),
+              },
               name: "project.summary.read",
               title: "Read project summary",
             },
@@ -238,12 +240,12 @@ describe("same-origin HTTP action projection", () => {
       createWebMcpHttpProjectionDocument([
         {
           description: tool.description,
-          inputSchema: tool.inputSchema,
+          inputSchema: { ...tool.inputSchema },
           name: tool.name,
         },
         {
           description: "Another description.",
-          inputSchema: tool.inputSchema,
+          inputSchema: { ...tool.inputSchema },
           name: tool.name,
         },
       ]),

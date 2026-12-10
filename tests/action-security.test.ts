@@ -12,7 +12,7 @@ import {
 import { createSimpleWebAuthnAdapter } from "@absolutejs/auth/webauthn";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { slidingWindow, memoryStore } from "@absolutejs/rate-limit/core";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import {
   createWebMcpHttpActionTools,
   createWebMcpEffectCatalog,
@@ -50,7 +50,7 @@ test("a conflicting or unknown tool is rejected before projection and batch regi
     name: "preview",
     annotations: { readOnlyHint: true },
     description: "Read a preview",
-    inputSchema: schema,
+    inputSchema: { ...schema },
     execute: () => true,
   };
   await expect(
@@ -237,7 +237,7 @@ test("the HTTP adapter completes a bound 428 through the configured confirmation
   const descriptor = {
     name: "send",
     description: "Send the request",
-    inputSchema: schema,
+    inputSchema: { ...schema },
   };
   const calls: string[] = [];
   const handles = createWebMcpHttpActionTools({

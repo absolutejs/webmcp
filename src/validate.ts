@@ -1,5 +1,5 @@
-import type { TSchema } from "@sinclair/typebox";
-import { Value } from "@sinclair/typebox/value";
+import type { TSchema } from "typebox";
+import { Value } from "typebox/value";
 import type { WebMcpRegistrationOptions, WebMcpTool } from "./types";
 
 const NAME = /^[A-Za-z0-9_.-]{1,128}$/u;
@@ -94,7 +94,7 @@ export const assertWebMcpInput = (schema: TSchema, input: unknown) => {
   if (!Value.Check(schema, input)) {
     const errors = [...Value.Errors(schema, input)]
       .slice(0, 10)
-      .map((error) => `${error.path || "/"}: ${error.message}`)
+      .map((error) => `${error.instancePath || "/"}: ${error.message}`)
       .join("; ");
     throw new WebMcpValidationError(`WebMCP tool input is invalid: ${errors}`);
   }
