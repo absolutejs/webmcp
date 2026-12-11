@@ -5,6 +5,17 @@
 		{
 			"changes": [
 				{
+					"detail": "The optional @absolutejs/auth peer now admits 0.112.0 (>=0.111.0 <0.113.0), which adds @absolutejs/auth/impersonation; nothing in webmcp changes.",
+					"kind": "changed",
+					"summary": "Admits @absolutejs/auth 0.112.0"
+				}
+			],
+			"date": "2026-12-11",
+			"version": "0.3.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"migration": {
 						"instruction": "Upgrade @absolutejs/agency to 0.8.0 and @absolutejs/auth to 0.111.0 alongside this release.",
