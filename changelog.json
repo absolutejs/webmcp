@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Admits @absolutejs/auth 0.113.0, so an app on auth 0.113.0 installs webmcp without a peer conflict"
+				}
+			],
+			"date": "2026-12-11",
+			"version": "0.3.2"
+		},
+		{
+			"changes": [
+				{
 					"detail": "The optional @absolutejs/auth peer now admits 0.112.0 (>=0.111.0 <0.113.0), which adds @absolutejs/auth/impersonation; nothing in webmcp changes.",
 					"kind": "changed",
 					"summary": "Admits @absolutejs/auth 0.112.0"
