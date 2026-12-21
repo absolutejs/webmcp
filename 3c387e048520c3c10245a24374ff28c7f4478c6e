@@ -1,0 +1,38 @@
+{
+  "algorithm": "Ed25519",
+  "trust": "Temporary local signing key. No CI trust granted.",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAlYUePeV1ZBp0LPw3o0O/yp3SHV/nsZAVTSXEzp/tb2U=\n-----END PUBLIC KEY-----\n",
+  "signed": {
+    "commit": "3c387e048520c3c10245a24374ff28c7f4478c6e",
+    "tree": "1aeceebabc1934f3affc58e8b8ae558e42feff30",
+    "repository": "https://github.com/absolutejs/webmcp.git",
+    "platform": "linux",
+    "architecture": "x64",
+    "bun": "1.4.2",
+    "scope": "Local package checks and signed tarball. CI builds independently.",
+    "environment": {
+      "NODE_OPTIONS": "--max-old-space-size=2500",
+      "TELEMETRY_OFF": "1"
+    },
+    "artifact": "webmcp.tgz",
+    "artifactSha256": "4a85def47313f3bc5687b2d1905b9b5e6511317f739c26c013089a5a93191320",
+    "logSha256": "f419e1f48e7f17e2df5039eef876f914e1e01c281d0210ad5d8d259abafb03fc",
+    "proof": {
+      "bun": "1.4.2",
+      "command": [
+        "bash",
+        "-c",
+        "set -eo pipefail\nbun install --frozen-lockfile\nnode_modules/.bin/prettier --check tests/action-security.test.ts package.json changelog.json CHANGELOG.md\nbun run typecheck\nbun run test\nbun run build\nnode_modules/.bin/absolute-changelog check\nbun pm pack --ignore-scripts --quiet --filename \"$W/webmcp.tgz\"\nsha256sum \"$W/webmcp.tgz\""
+      ],
+      "contractVersion": 1,
+      "createdAt": "2026-12-21T09:20:01.631Z",
+      "sourceTree": "1aeceebabc1934f3affc58e8b8ae558e42feff30",
+      "attestation": {
+        "algorithm": "ed25519",
+        "keyId": "06f92c3b0a900da7a7b000bb9a6ead500804d1dc050dca26504a95e58fb25eea",
+        "signature": "/p2r+AkHQjQ2c+QlFkx54dzsv3yp640HCFckbkbhBTRV8/IyDbQ/BwJP1Pwq2JgbpW2doLV+8U71rFxvxczJAQ=="
+      }
+    }
+  },
+  "signatureOfCompactJson": "YCrxJ45kzPn+BumKEYqbm/rqcxaMrtIvU8itsNpZRQxWPFzFGjbpOHzexsM/BYim3sSUaXus2kj+jJKLMkHEAA=="
+}
