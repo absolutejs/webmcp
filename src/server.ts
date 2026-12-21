@@ -16,6 +16,12 @@ import type { WebMcpAnnotations } from "./types";
 import { assertWebMcpInput } from "./validate";
 import type { TSchema } from "typebox";
 import { createHash } from "./stable";
+import {
+  recordWebMcpFailure,
+  recordWebMcpProblem,
+  recordWebMcpSuccess,
+  watchWebMcpCalls,
+} from "./healthLog";
 
 export type WebMcpServerSession = { sessionId: string; actor: AgentActor };
 type ServerAction = WebMcpCatalogAction & {
@@ -35,7 +41,16 @@ export class WebMcpActionError extends Error {
 }
 const denied = () => new WebMcpActionError(403, "WebMCP action denied");
 
-export const createWebMcpActionServer = (options: {
+const fromActions = new WeakSet<object>();
+/* Errors that aren't Agency failing: an action's own error passing back
+ * through it, or Agency refusing (a disabled agent, an action outside its
+ * delegation, an expired or used lease). */
+const notAgencyFailure = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  (fromActions.has(error) || Reflect.get(error, "code") === "agency-refused");
+
+export const createWebMcpActionServer = (unwatched: {
   actions: readonly ServerAction[];
   authorize: (
     session: WebMcpServerSession,
@@ -66,6 +81,31 @@ export const createWebMcpActionServer = (options: {
   };
   now?: () => number;
 }) => {
+  // Every dependency is recorded for @absolutejs/webmcp/health, because the
+  // server answers each problem with the same denial.
+  const options = {
+    ...unwatched,
+    actionStore: watchWebMcpCalls("agency", unwatched.actionStore, {
+      skip: notAgencyFailure,
+    }),
+    agency: watchWebMcpCalls("agency", unwatched.agency, {
+      skip: notAgencyFailure,
+    }),
+    passkeys: {
+      ...unwatched.passkeys,
+      // A response that doesn't verify is the caller's, recorded under
+      // approvals below.
+      adapter: watchWebMcpCalls("passkeys", unwatched.passkeys.adapter, {
+        ignore: ["verifyAuthentication"],
+      }),
+      challenges: watchWebMcpCalls("passkeys", unwatched.passkeys.challenges),
+      credentials: watchWebMcpCalls("passkeys", unwatched.passkeys.credentials),
+    },
+    rateLimit: {
+      ...unwatched.rateLimit,
+      store: watchWebMcpCalls("rate-limit", unwatched.rateLimit.store),
+    },
+  };
   const now = options.now ?? Date.now;
   const { agency, passkeys, rateLimit } = options;
   if (typeof passkeys.credentials.recordCredentialUse !== "function")
@@ -144,7 +184,18 @@ export const createWebMcpActionServer = (options: {
     const { result } = await agency.execute({
       executor: session.actor.agentId,
       leaseId: lease.leaseId,
-      run: () => tool.run(input, session),
+      run: async () => {
+        try {
+          const result = await tool.run(input, session);
+          recordWebMcpSuccess("actions", name);
+          return result;
+        } catch (error) {
+          recordWebMcpFailure("actions", name, error);
+          if (typeof error === "object" && error !== null)
+            fromActions.add(error);
+          throw error;
+        }
+      },
     });
     return { kind: "executed" as const, result };
   };
@@ -260,8 +311,11 @@ export const createWebMcpActionServer = (options: {
         response,
       })
       .catch(() => {
+        recordWebMcpProblem("approvals", "verify", "rejected");
         throw denied();
       });
+    if (proof.verified) recordWebMcpSuccess("approvals", "verify");
+    else recordWebMcpProblem("approvals", "verify", "rejected");
     if (
       !proof.verified ||
       proof.newCounter === undefined ||
