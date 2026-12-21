@@ -5,6 +5,31 @@
 		{
 			"changes": [
 				{
+					"detail": "The `@absolutejs/auth` peer range stopped at 0.113, so apps on current auth got a peer warning. It now allows up to 0.117, and the tests run against auth 0.117.1.",
+					"kind": "changed",
+					"summary": "Works with @absolutejs/auth up to 0.117"
+				},
+				{
+					"detail": "`@absolutejs/webmcp/health` exports `createWebMcpHealthChecks` for `@absolutejs/health`. `createWebMcpActionServer` now records how each action ran, each call to Agency, the rate-limit store and the passkey stores and adapter, and how passkey approvals went, since the server answers every problem with the same denial. `webmcp_actions`, `webmcp_agency`, `webmcp_rate_limit` and `webmcp_passkeys` fail when those fail; `webmcp_approvals` warns when many passkey approvals don't verify (callers send those responses, so it never fails). An action's own error and Agency refusing (`AgencyRefusedError`, from @absolutejs/agency 0.8.1) don't count against Agency. Messages never name an input, a session, a user or a credential. `@absolutejs/health` is an optional peer.",
+					"kind": "added",
+					"summary": "Health checks for actions, Agency, rate limiting and passkey approvals",
+					"symbols": [
+						"createWebMcpHealthChecks",
+						"createWebMcpActionServer"
+					]
+				},
+				{
+					"detail": "The README said MIT, but the package has been under the Business Source License 1.1 in package.json and LICENSE. The README now says so, with the Additional Use Grant and the change date, and the section moved to the end.",
+					"kind": "fixed",
+					"summary": "The README names the package's real license"
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.3.4"
+		},
+		{
+			"changes": [
+				{
 					"kind": "changed",
 					"summary": "Allow Rate Limit 0.9 and 0.10 for actor quotas including combined policies."
 				}

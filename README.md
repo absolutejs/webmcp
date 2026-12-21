@@ -125,10 +125,6 @@ mounted.dispose();
 
 Specification: <https://webmachinelearning.github.io/webmcp/>
 
-## License
-
-MIT
-
 ## Invocation and page lifecycle
 
 An invocation supplies `{ signal }` to both the authorization policy and the
@@ -243,3 +239,30 @@ the configured origin and RP with user verification required, rechecks access,
 and executes the saved input through one Agency lease. The action expires
 after two minutes. A new invocation is a new operation; applications that
 support business-level retries should retain their existing idempotency keys.
+
+## Health checks
+
+`@absolutejs/webmcp/health` gives `@absolutejs/health` described checks for the action server, all for the team.
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createWebMcpHealthChecks } from "@absolutejs/webmcp/health";
+
+const checker = createHealthChecker({ checks: createWebMcpHealthChecks() });
+```
+
+Nothing to wire. `createWebMcpActionServer` records how each action ran, each call to Agency, the rate-limit store and the passkey stores and adapter, and how passkey approvals went. The server answers every problem with the same "WebMCP action denied", so these checks are where a broken dependency shows. Messages name tools and outcome kinds only, never an input, a session, a user or a credential.
+
+| Check               | Fails or warns when                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webmcp_actions`    | Your actions keep throwing.                                                                                                                                                       |
+| `webmcp_agency`     | Agency or its action store fails, so nothing can be requested, approved or run. Agency refusing a request (a disabled agent, an action outside its delegation) doesn't count.     |
+| `webmcp_rate_limit` | The rate-limit store fails, so every action is turned away. Callers being limited doesn't count.                                                                                  |
+| `webmcp_passkeys`   | The credential or challenge store, or the passkey adapter, fails, so approvals can't start or finish.                                                                             |
+| `webmcp_approvals`  | Many passkey approvals don't verify: a misconfigured origin or relying party id, or someone trying approvals that aren't theirs. It warns only, since callers send the responses. |
+
+A check fails after 3 failures in a row, or when half of 5 or more fail. Refused credentials and missing tables fail at once. Options: `windowMs` (15 min), `failAfter` (3), `graceMs` (2 min), `exclude`, `describe` and `group`. `@absolutejs/health` is an optional peer.
+
+## License
+
+Business Source License 1.1. Production use is free except offering it as a competing hosted MCP or WebMCP gateway or tool-hosting service; see the Additional Use Grant in [LICENSE](./LICENSE). Converts to Apache 2.0 on December 9, 2030.
