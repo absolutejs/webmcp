@@ -60,7 +60,7 @@
     "typebox": "^1.4.8"
   },
   "devDependencies": {
-    "@absolutejs/agency": "0.8.0",
+    "@absolutejs/agency": "0.8.1",
     "@absolutejs/auth": "0.117.1",
     "@absolutejs/changelog": "^0.10.6",
     "@absolutejs/health": "0.7.0",

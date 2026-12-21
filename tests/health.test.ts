@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   allowAllPolicy,
   createAgency,
+  createAgentControlPlane,
+  createMemoryAgentControlStore,
   createMemoryAgencyStore,
   type AgencyStore,
 } from "@absolutejs/agency";
@@ -47,6 +49,7 @@ const run = async (name: WebMcpHealthCheckName) => {
 const setup = async (
   options: {
     action?: (input: object) => Promise<unknown>;
+    control?: { assertActive: (agentId: string) => Promise<void> };
     agencyStore?: AgencyStore;
     rateLimitStore?: Store;
     listCredentials?: () => Promise<never>;
@@ -82,7 +85,11 @@ const setup = async (
         transportName: "send",
       },
     ],
-    agency: createAgency({ policy: allowAllPolicy(), store: agencyStore }),
+    agency: createAgency({
+      control: options.control,
+      policy: allowAllPolicy(),
+      store: agencyStore,
+    }),
     authorize: () => true,
     passkeys: {
       adapter: options.verify
@@ -175,21 +182,20 @@ describe("webmcp health", () => {
   });
 
   test("Agency refusing doesn't count", async () => {
-    const memory = createMemoryAgencyStore();
-    const refused = Object.assign(new Error("Agent is disabled: paused"), {
-      code: "agency-refused",
+    const store = createMemoryAgentControlStore();
+    await store.setKillSwitch({
+      agentId: "a1",
+      activatedAt: Date.now(),
+      activatedBy: "operator",
+      reason: "paused",
     });
-    const agencyStore: AgencyStore = {
-      ...memory,
-      saveAction: async () => {
-        throw refused;
-      },
-    };
-    const server = await setup({ agencyStore });
+    const server = await setup({
+      control: createAgentControlPlane({ sources: [], store }),
+    });
     for (let attempt = 0; attempt < 3; attempt += 1)
       await expect(
         server.invoke(session, "preview", { to: "x" }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Agent is disabled: paused");
     expect((await run("webmcp_agency")).observed?.failures).toBe(0);
   });
 
