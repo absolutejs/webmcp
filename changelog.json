@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "changed",
+					"summary": "Allow Rate Limit 0.9 and 0.10 for actor quotas including combined policies."
+				}
+			],
+			"date": "2026-12-21",
+			"version": "0.3.3"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Admits @absolutejs/auth 0.113.0, so an app on auth 0.113.0 installs webmcp without a peer conflict"
 				}

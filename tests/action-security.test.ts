@@ -11,7 +11,12 @@ import {
 } from "@absolutejs/auth";
 import { createSimpleWebAuthnAdapter } from "@absolutejs/auth/webauthn";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
-import { slidingWindow, memoryStore } from "@absolutejs/rate-limit/core";
+import {
+  slidingWindow,
+  memoryStore,
+  combined,
+  tokenBucket,
+} from "@absolutejs/rate-limit/core";
 import { Type } from "typebox";
 import {
   createWebMcpHttpActionTools,
@@ -65,7 +70,7 @@ test("a conflicting or unknown tool is rejected before projection and batch regi
   ).toThrow("absent");
 });
 
-const fixture = async (cap = 10) => {
+const fixture = async (cap = 10, stacked = false) => {
   const agencyStore = createMemoryAgencyStore(),
     credentials = createInMemoryWebAuthnCredentialStore();
   let now = Date.now(),
@@ -109,7 +114,14 @@ const fixture = async (cap = 10) => {
     authorize: () => allowed,
     now: () => now,
     rateLimit: {
-      algorithm: slidingWindow({ requestsPerPeriod: cap, periodMs: 60_000 }),
+      algorithm: stacked
+        ? combined({
+            algorithms: [
+              slidingWindow({ requestsPerPeriod: cap, periodMs: 60_000 }),
+              tokenBucket({ capacity: cap, refillPerSecond: 0 }),
+            ],
+          })
+        : slidingWindow({ requestsPerPeriod: cap, periodMs: 60_000 }),
       store: memoryStore(),
     },
     passkeys: {
@@ -221,16 +233,21 @@ test("approval fails closed for missing UV, changed inputs, expired actions and 
     expect(f.calls).toEqual([]);
   }
 });
-test("actor-action quotas survive a change of session and keep tool budgets independent", async () => {
-  const f = await fixture(1);
-  expect((await f.server.invoke(session, "preview", { to: "one" })).kind).toBe(
-    "executed",
-  );
-  await expect(
-    f.server.invoke({ ...session, sessionId: "s2" }, "preview", { to: "two" }),
-  ).rejects.toMatchObject({ status: 429 });
-  expect((await f.start()).kind).toBe("approval-required");
-});
+test.each([false, true])(
+  "actor-action quotas survive a change of session and keep tool budgets independent (combined %s)",
+  async (stacked) => {
+    const f = await fixture(1, stacked);
+    expect(
+      (await f.server.invoke(session, "preview", { to: "one" })).kind,
+    ).toBe("executed");
+    await expect(
+      f.server.invoke({ ...session, sessionId: "s2" }, "preview", {
+        to: "two",
+      }),
+    ).rejects.toMatchObject({ status: 429 });
+    expect((await f.start()).kind).toBe("approval-required");
+  },
+);
 
 test("the HTTP adapter completes a bound 428 through the configured confirmation route", async () => {
   const f = await fixture();
