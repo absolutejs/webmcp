@@ -1,9 +1,4 @@
-import type {
-  Agency,
-  AgencyStore,
-  AgentActor,
-  ActionRequest,
-} from "@absolutejs/agency";
+import type { Agency, AgentActor, ActionRequest } from "@absolutejs/agency";
 import type {
   WebAuthnAdapter,
   WebAuthnChallengeStore,
@@ -74,7 +69,13 @@ export const createWebMcpActionServer = (unwatched: {
     input: object,
   ) => Promise<boolean> | boolean;
   agency: Agency;
-  actionStore: Pick<AgencyStore, "getAction">;
+  businessKey: (
+    session: WebMcpServerSession,
+    name: string,
+    input: object,
+  ) =>
+    | Promise<{ key: string; expiresAt: number }>
+    | { key: string; expiresAt: number };
   rateLimit: { algorithm: Algorithm; store: Store };
   passkeys: {
     origin: string;
@@ -101,9 +102,6 @@ export const createWebMcpActionServer = (unwatched: {
   // server answers each problem with the same denial.
   const options = {
     ...unwatched,
-    actionStore: watchWebMcpCalls("agency", unwatched.actionStore, {
-      skip: notAgencyFailure,
-    }),
     agency: watchWebMcpCalls("agency", unwatched.agency, {
       skip: notAgencyFailure,
     }),
@@ -211,6 +209,7 @@ export const createWebMcpActionServer = (unwatched: {
     const lease = await agency.issueLease(actionId);
     const { result } = await agency.execute({
       executor: session.actor.agentId,
+      actionId,
       leaseId: lease.leaseId,
       run: async () => {
         try {
@@ -286,8 +285,22 @@ export const createWebMcpActionServer = (unwatched: {
       (await options.authorize(session, name, structuredClone(input))) !== true
     )
       throw denied();
-    const expiresAt = now() + 120_000;
+    const { key, expiresAt } = await options.businessKey(
+      structuredClone(session),
+      name,
+      structuredClone(input),
+    );
+    const time = now();
+    if (
+      typeof key !== "string" ||
+      !key.trim() ||
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= time ||
+      expiresAt > time + 120000
+    )
+      throw denied();
     const { action, decision } = await agency.request({
+      idempotencyKey: JSON.stringify([session.tenantId, key]),
       actor: session.actor,
       action: name,
       input,
@@ -333,7 +346,7 @@ export const createWebMcpActionServer = (unwatched: {
     session = structuredClone(session);
     authenticate(session);
     signal?.throwIfAborted();
-    const action = await options.actionStore.getAction(actionId);
+    const action = await agency.getAction(actionId);
     if (
       !action ||
       action.resource.type !== "webmcp-tool" ||

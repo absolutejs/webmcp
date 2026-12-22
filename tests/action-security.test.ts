@@ -1,3 +1,4 @@
+import { createMemoryAgencyResults } from "@absolutejs/agency";
 import { test, expect } from "bun:test";
 import { generateKeyPairSync, createHash, sign } from "node:crypto";
 import {
@@ -82,6 +83,10 @@ const fixture = async (
   let now = Date.now(),
     allowed = true;
   const agency = createAgency({
+    tenantId: "fixture",
+    policyRevision: () => "v1",
+    authorize: () => true,
+    results: createMemoryAgencyResults(),
     store: agencyStore,
     policy: allowAllPolicy(),
     now: () => now,
@@ -125,7 +130,7 @@ const fixture = async (
       { ...read, inputSchema: schema, run },
       { ...send, inputSchema: schema, run },
     ],
-    actionStore: agencyStore,
+    businessKey: () => ({ key: crypto.randomUUID(), expiresAt: now + 120000 }),
     agency,
     authorize: () => allowed,
     now: () => now,
@@ -190,6 +195,7 @@ const fixture = async (
     start,
     assertion,
     calls,
+    agency,
     agencyStore,
     revoke: () => {
       allowed = false;
@@ -215,7 +221,7 @@ test("verified passkey executes exactly once for the original session, action an
   ]);
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(f.calls).toEqual([{ to: "one" }]);
-  const leases = await f.agencyStore.listLeases();
+  const leases = (await f.agency.inspect()).leases;
   expect(leases).toHaveLength(1);
   expect(leases[0]?.consumedAt).toBeDefined();
 });
@@ -233,7 +239,7 @@ test("approval fails closed for missing UV, changed inputs, expired actions and 
     if (reason === "expiry") f.expire();
     if (reason === "revoked") f.revoke();
     if (reason === "binding") {
-      const action = await f.agencyStore.getAction(p.actionId);
+      const action = await f.agency.getAction(p.actionId);
       await f.agencyStore.replaceAction({ ...action!, input: { to: "two" } });
     }
     await expect(

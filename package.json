@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/webmcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Secure WebMCP registration, policy, audit, and test adapters for browser-native AI agent actions.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -61,7 +61,7 @@
     "typebox": "^1.4.8"
   },
   "devDependencies": {
-    "@absolutejs/agency": "0.8.1",
+    "@absolutejs/agency": "0.9.0",
     "@absolutejs/auth": "0.117.1",
     "@absolutejs/changelog": "^0.10.6",
     "@absolutejs/health": "0.7.0",
@@ -72,7 +72,7 @@
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@absolutejs/agency": ">=0.8.0 <0.9.0",
+    "@absolutejs/agency": ">=0.9.0 <0.10.0",
     "@absolutejs/auth": ">=0.111.0 <0.118.0",
     "@absolutejs/health": ">=0.6.0 <0.8.0",
     "@absolutejs/rate-limit": ">=0.8.0 <0.11.0"

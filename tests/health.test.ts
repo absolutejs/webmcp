@@ -1,3 +1,4 @@
+import { createMemoryAgencyResults } from "@absolutejs/agency";
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
   allowAllPolicy,
@@ -69,7 +70,10 @@ const setup = async (
   const adapter = await createSimpleWebAuthnAdapter();
   const action = options.action ?? (async (input: object) => input);
   return createWebMcpActionServer({
-    actionStore: agencyStore,
+    businessKey: () => ({
+      key: crypto.randomUUID(),
+      expiresAt: Date.now() + 120000,
+    }),
     authorizeWrite: async ({ session, actionId }) => ({
       approval: {
         tenant: session.tenantId,
@@ -97,6 +101,10 @@ const setup = async (
       },
     ],
     agency: createAgency({
+      tenantId: "fixture",
+      policyRevision: () => "v1",
+      authorize: () => true,
+      results: createMemoryAgencyResults(),
       control: options.control,
       policy: allowAllPolicy(),
       store: agencyStore,
@@ -180,7 +188,7 @@ describe("webmcp health", () => {
     const memory = createMemoryAgencyStore();
     const agencyStore: AgencyStore = {
       ...memory,
-      saveAction: async () => {
+      commit: async () => {
         throw down();
       },
     };
