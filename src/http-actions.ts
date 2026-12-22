@@ -1,5 +1,6 @@
 import { createHash } from "./stable";
 import type { WebMcpEffectCatalog } from "./effects";
+import { serverTools } from "./transport";
 import type { TSchema } from "typebox";
 import { Format } from "typebox/format";
 import { createWebMcpRegistry } from "./registry";
@@ -213,6 +214,7 @@ const validateTools = (tools: WebMcpHttpActionDescriptor[]) => {
     try {
       validateWebMcpTool({
         ...tool,
+        execution: "server",
         execute: () => undefined,
         inputSchema: tool.inputSchema as TSchema,
         outputSchema: tool.outputSchema as TSchema | undefined,
@@ -301,6 +303,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const createWebMcpHttpActionTools = (options: {
+  effectCatalog: WebMcpEffectCatalog;
   actionBasePath: string;
   approval?: WebMcpHttpApproval;
   fetch?: WebMcpHttpFetch;
@@ -317,72 +320,86 @@ export const createWebMcpHttpActionTools = (options: {
   const confirmUrl =
     options.approval && sameOriginUrl(options.approval.confirmPath, origin);
 
-  return tools.map((descriptor) => ({
-    ...descriptor,
-    inputSchema: descriptor.inputSchema as TSchema,
-    outputSchema: descriptor.outputSchema as TSchema | undefined,
-    execute: async (input: object, invocation?: { signal: AbortSignal }) => {
-      const post = (url: URL, body: unknown) =>
-        fetcher(url, {
-          body: JSON.stringify(body),
-          cache: "no-store",
-          credentials: "same-origin",
-          headers: { accept: JSON_MEDIA_TYPE, "content-type": JSON_MEDIA_TYPE },
-          method: "POST",
-          signal: invocation?.signal,
-          redirect: "error",
-        });
-      const response = await post(
-        new URL(encodeURIComponent(descriptor.name), base),
-        input,
-      );
-      const limit = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-      const label = `WebMCP action ${descriptor.name}`;
-      if (response.status !== 428 || !options.approval || !confirmUrl)
-        return jsonResponse(response, limit, label);
-      const review = await jsonResponse(response, limit, label, 428);
-      if (
-        !record(review) ||
-        review.kind !== "approval-required" ||
-        review.toolName !== descriptor.name ||
-        review.inputHash !== (await createHash(input)) ||
-        typeof review.actionId !== "string" ||
-        !review.actionId ||
-        typeof review.expiresAt !== "number" ||
-        !Number.isFinite(review.expiresAt) ||
-        review.expiresAt <= Date.now() ||
-        !record(review.publicKey) ||
-        review.publicKey.userVerification !== "required" ||
-        typeof review.publicKey.challenge !== "string"
-      )
-        throw new WebMcpHttpError("Invalid WebMCP approval request", {
-          kind: "response-invalid",
-        });
-      invocation?.signal.throwIfAborted();
-      const assertion = await options.approval.requestAssertion({
-        name: descriptor.name,
-        input: structuredClone(input),
-        actionId: review.actionId,
-        publicKey: review.publicKey,
-        expiresAt: review.expiresAt,
-        signal: invocation?.signal,
-      });
-      invocation?.signal.throwIfAborted();
-      if (!assertion || review.expiresAt <= Date.now())
-        throw new WebMcpValidationError(
-          "WebMCP approval expired or was declined",
+  return tools.map((item) => {
+    const descriptor = structuredClone(item);
+    const policy = options.effectCatalog.check(descriptor);
+    if (policy.requiresApproval && !confirmUrl)
+      throw new WebMcpValidationError("Passkey approval required");
+    const tool = Object.freeze({
+      ...item,
+      execution: "server" as const,
+      inputSchema: descriptor.inputSchema as TSchema,
+      outputSchema: descriptor.outputSchema as TSchema | undefined,
+      execute: async (input: object, invocation?: { signal: AbortSignal }) => {
+        const post = (url: URL, body: unknown) =>
+          fetcher(url, {
+            body: JSON.stringify(body),
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: {
+              accept: JSON_MEDIA_TYPE,
+              "content-type": JSON_MEDIA_TYPE,
+            },
+            method: "POST",
+            signal: invocation?.signal,
+            redirect: "error",
+          });
+        const response = await post(
+          new URL(encodeURIComponent(descriptor.name), base),
+          input,
         );
-      return jsonResponse(
-        await post(confirmUrl, { actionId: review.actionId, assertion }),
-        limit,
-        label,
-      );
-    },
-  }));
+        const limit = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+        const label = `WebMCP action ${descriptor.name}`;
+        if (policy.requiresApproval && response.status !== 428)
+          throw new WebMcpValidationError("Expected a passkey challenge");
+        if (response.status !== 428 || !options.approval || !confirmUrl)
+          return jsonResponse(response, limit, label);
+        const review = await jsonResponse(response, limit, label, 428);
+        if (
+          !record(review) ||
+          review.kind !== "approval-required" ||
+          review.toolName !== descriptor.name ||
+          review.inputHash !== (await createHash(input)) ||
+          typeof review.actionId !== "string" ||
+          !review.actionId ||
+          typeof review.expiresAt !== "number" ||
+          !Number.isFinite(review.expiresAt) ||
+          review.expiresAt <= Date.now() ||
+          !record(review.publicKey) ||
+          review.publicKey.userVerification !== "required" ||
+          typeof review.publicKey.challenge !== "string"
+        )
+          throw new WebMcpHttpError("Invalid WebMCP approval request", {
+            kind: "response-invalid",
+          });
+        invocation?.signal.throwIfAborted();
+        const assertion = await options.approval.requestAssertion({
+          name: descriptor.name,
+          input: structuredClone(input),
+          actionId: review.actionId,
+          publicKey: review.publicKey,
+          expiresAt: review.expiresAt,
+          signal: invocation?.signal,
+        });
+        invocation?.signal.throwIfAborted();
+        if (!assertion || review.expiresAt <= Date.now())
+          throw new WebMcpValidationError(
+            "WebMCP approval expired or was declined",
+          );
+        return jsonResponse(
+          await post(confirmUrl, { actionId: review.actionId, assertion }),
+          limit,
+          label,
+        );
+      },
+    });
+    serverTools.add(tool);
+    return tool;
+  });
 };
 
 type BootstrapOptions = {
-  effectCatalog?: WebMcpEffectCatalog;
+  effectCatalog: WebMcpEffectCatalog;
   signal?: AbortSignal;
   actionBasePath: string;
   approval?: WebMcpHttpApproval;
@@ -422,6 +439,7 @@ const mountHttpActions = async (options: BootstrapOptions) => {
   for (const [name, check] of Object.entries(options.formats ?? {}))
     if (!Format.Has(name)) Format.Set(name, check);
   const tools = createWebMcpHttpActionTools({
+    effectCatalog: options.effectCatalog,
     actionBasePath: options.actionBasePath,
     approval: options.approval,
     fetch: fetcher,

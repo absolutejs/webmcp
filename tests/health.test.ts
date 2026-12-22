@@ -26,6 +26,7 @@ import {
 import { createWebMcpActionServer } from "../src/server";
 
 const session = {
+  tenantId: "tenant",
   actor: { agentId: "a1", scopes: ["send"], userId: "u1" },
   sessionId: "s1",
 };
@@ -69,6 +70,16 @@ const setup = async (
   const action = options.action ?? (async (input: object) => input);
   return createWebMcpActionServer({
     actionStore: agencyStore,
+    authorizeWrite: async ({ session, actionId }) => ({
+      approval: {
+        tenant: session.tenantId,
+        account: session.actor.userId,
+        businessKey: "ticket",
+        authorizationId: actionId,
+        expiresAt: Date.now() + 60000,
+      },
+      ledger: { durable: true, execute: (_, run) => run("test-key") },
+    }),
     actions: [
       {
         authorization: { effects: ["read"] },

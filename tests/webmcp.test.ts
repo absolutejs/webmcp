@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Type } from "typebox";
 import {
   bootstrapWebMcpHttpActions,
+  createWebMcpEffectCatalog,
   createWebMcpHttpProjectionDocument,
   createWebMcpRegistry,
   createWebMcpTestContext,
@@ -13,6 +14,7 @@ import {
 } from "../src";
 
 const tool = {
+  execution: "read-only" as const,
   annotations: { readOnlyHint: false, untrustedContentHint: true },
   description: "Create a support ticket after the user confirms the request.",
   execute: async ({ subject }: { subject: string }) => ({
@@ -174,6 +176,13 @@ describe("same-origin HTTP action projection", () => {
       return Response.json({ id: "project-1" });
     };
     const mounted = await bootstrapWebMcpHttpActions({
+      effectCatalog: createWebMcpEffectCatalog([
+        {
+          transportName: "project.summary.read",
+          risk: "R0",
+          authorization: { effects: ["read"] },
+        },
+      ]),
       actionBasePath: "/api/owner/webmcp/actions/",
       fetch: fetcher,
       manifestPath: "/api/owner/webmcp",
@@ -216,6 +225,13 @@ describe("same-origin HTTP action projection", () => {
 
     await expect(
       bootstrapWebMcpHttpActions({
+        effectCatalog: createWebMcpEffectCatalog([
+          {
+            transportName: "project.summary.read",
+            risk: "R0",
+            authorization: { effects: ["read"] },
+          },
+        ]),
         actionBasePath: "/api/actions/",
         fetch: fetcher,
         manifestPath: "https://attacker.example/tools",
@@ -225,6 +241,13 @@ describe("same-origin HTTP action projection", () => {
     ).rejects.toBeInstanceOf(WebMcpHttpError);
     await expect(
       bootstrapWebMcpHttpActions({
+        effectCatalog: createWebMcpEffectCatalog([
+          {
+            transportName: "project.summary.read",
+            risk: "R0",
+            authorization: { effects: ["read"] },
+          },
+        ]),
         actionBasePath: "/api/actions?next=/",
         fetch: fetcher,
         manifestPath: "/api/tools",
@@ -260,6 +283,13 @@ describe("same-origin HTTP action projection", () => {
       });
     await expect(
       bootstrapWebMcpHttpActions({
+        effectCatalog: createWebMcpEffectCatalog([
+          {
+            transportName: "project.summary.read",
+            risk: "R0",
+            authorization: { effects: ["read"] },
+          },
+        ]),
         actionBasePath: "/api/actions/",
         fetch: fetcher,
         manifestPath: "/api/tools",

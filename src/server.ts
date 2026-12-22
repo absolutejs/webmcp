@@ -23,11 +23,20 @@ import {
   watchWebMcpCalls,
 } from "./healthLog";
 
-export type WebMcpServerSession = { sessionId: string; actor: AgentActor };
+import type { ToolApproval, ToolLedger } from "@absolutejs/reliability";
+export type WebMcpServerSession = {
+  tenantId: string;
+  sessionId: string;
+  actor: AgentActor;
+};
 type ServerAction = WebMcpCatalogAction & {
   annotations?: WebMcpAnnotations;
   inputSchema: TSchema;
-  run: (input: object, session: WebMcpServerSession) => Promise<unknown>;
+  run: (
+    input: object,
+    session: WebMcpServerSession,
+    context: { signal?: AbortSignal; idempotencyKey?: string },
+  ) => Promise<unknown>;
 };
 
 export class WebMcpActionError extends Error {
@@ -52,6 +61,13 @@ const notAgencyFailure = (error: unknown) =>
 
 export const createWebMcpActionServer = (unwatched: {
   actions: readonly ServerAction[];
+  authorizeWrite?: (request: {
+    actionId: string;
+    session: WebMcpServerSession;
+    name: string;
+    input: object;
+    signal?: AbortSignal;
+  }) => Promise<{ approval: ToolApproval; ledger: ToolLedger<unknown> }>;
   authorize: (
     session: WebMcpServerSession,
     name: string,
@@ -125,6 +141,11 @@ export const createWebMcpActionServer = (unwatched: {
       },
     ]),
   );
+  if (
+    [...tools.values()].some((t) => !t.policy.readOnly) &&
+    typeof options.authorizeWrite !== "function"
+  )
+    throw new TypeError("WebMCP writes require authorizeWrite");
   const origin = new URL(passkeys.origin);
   if (
     origin.origin !== passkeys.origin ||
@@ -138,7 +159,12 @@ export const createWebMcpActionServer = (unwatched: {
   )
     throw new Error("Invalid WebMCP passkey relying party");
   const authenticate = (session: WebMcpServerSession) => {
-    if (!session?.actor?.userId || !session.actor.agentId || !session.sessionId)
+    if (
+      !session?.tenantId?.trim() ||
+      !session?.actor?.userId ||
+      !session.actor.agentId ||
+      !session.sessionId
+    )
       throw denied();
   };
   const limit = async (
@@ -149,6 +175,7 @@ export const createWebMcpActionServer = (unwatched: {
     const key = JSON.stringify([
       "webmcp",
       phase,
+      session.tenantId,
       session.actor.organizationId ?? null,
       session.actor.userId,
       name,
@@ -166,13 +193,14 @@ export const createWebMcpActionServer = (unwatched: {
       );
   };
   // A challenge belongs to one saved action and one exact set of arguments.
-  const challengeId = async (action: ActionRequest) =>
-    "webmcp:" + (await createHash(action));
+  const challengeId = async (action: ActionRequest, tenant: string) =>
+    "webmcp:" + (await createHash([tenant, action]));
   const execute = async (
     actionId: string,
     name: string,
     input: object,
     session: WebMcpServerSession,
+    signal?: AbortSignal,
   ) => {
     const tool = tools.get(name);
     if (
@@ -186,14 +214,53 @@ export const createWebMcpActionServer = (unwatched: {
       leaseId: lease.leaseId,
       run: async () => {
         try {
-          const result = await tool.run(input, session);
+          signal?.throwIfAborted();
+          const dispatch = async (idempotencyKey?: string) => {
+            signal?.throwIfAborted();
+            return tool.run(input, session, { signal, idempotencyKey });
+          };
+          const result = tool.policy.readOnly
+            ? await dispatch()
+            : await (async () => {
+                const { approval, ledger } = await options.authorizeWrite!({
+                  session: structuredClone(session),
+                  input: structuredClone(input),
+                  name,
+                  actionId,
+                  signal,
+                });
+                signal?.throwIfAborted();
+                if (
+                  ledger?.durable !== true ||
+                  approval?.tenant !== session.tenantId ||
+                  approval.account !== session.actor.userId ||
+                  !Number.isSafeInteger(approval.expiresAt) ||
+                  approval.expiresAt <= now()
+                )
+                  throw denied();
+                return ledger.execute(
+                  {
+                    name: "webmcp:" + name,
+                    approval,
+                    signal,
+                    fingerprint: JSON.stringify([
+                      origin.origin,
+                      session.actor.agentId,
+                      session.actor.organizationId,
+                      tool.policy.effects,
+                      input,
+                    ]),
+                  },
+                  dispatch,
+                );
+              })();
           recordWebMcpSuccess("actions", name);
           return result;
         } catch (error) {
           recordWebMcpFailure("actions", name, error);
-          if (typeof error === "object" && error !== null)
-            fromActions.add(error);
-          throw error;
+          const failure = new Error("WebMCP action failed");
+          fromActions.add(failure);
+          throw failure;
         }
       },
     });
@@ -203,9 +270,11 @@ export const createWebMcpActionServer = (unwatched: {
     session: WebMcpServerSession,
     name: string,
     candidate: unknown,
+    signal?: AbortSignal,
   ) => {
     session = structuredClone(session);
     authenticate(session);
+    signal?.throwIfAborted();
     const tool = tools.get(name);
     if (!tool) throw denied();
     await limit(session, name, "invoke");
@@ -228,7 +297,7 @@ export const createWebMcpActionServer = (unwatched: {
     });
     if (decision.kind === "deny" && !decision.requestable) throw denied();
     if (!tool.policy.requiresApproval && decision.kind === "allow")
-      return execute(action.actionId, name, input, session);
+      return execute(action.actionId, name, input, session, signal);
     const credentials = await passkeys.credentials.listCredentialsByUser(
       session.actor.userId,
     );
@@ -239,7 +308,7 @@ export const createWebMcpActionServer = (unwatched: {
       userVerification: "required",
     });
     await passkeys.challenges.save({
-      id: await challengeId(action),
+      id: await challengeId(action, session.tenantId),
       purpose: "approval",
       challenge: auth.challenge,
       userId: session.actor.userId,
@@ -259,9 +328,11 @@ export const createWebMcpActionServer = (unwatched: {
     session: WebMcpServerSession,
     actionId: string,
     response: unknown,
+    signal?: AbortSignal,
   ) => {
     session = structuredClone(session);
     authenticate(session);
+    signal?.throwIfAborted();
     const action = await options.actionStore.getAction(actionId);
     if (
       !action ||
@@ -286,7 +357,7 @@ export const createWebMcpActionServer = (unwatched: {
     );
     if ((await createHash(input)) !== action.inputDigest) throw denied();
     const challenge = await passkeys.challenges.consume({
-      id: await challengeId(action),
+      id: await challengeId(action, session.tenantId),
       purpose: "approval",
       userId: session.actor.userId,
       sessionId: session.sessionId,
@@ -340,7 +411,7 @@ export const createWebMcpActionServer = (unwatched: {
       approvedBy: session.actor.userId,
       approvedUntil: action.expiresAt,
     });
-    return execute(actionId, action.action, input, session);
+    return execute(actionId, action.action, input, session, signal);
   };
   return { invoke, confirm };
 };

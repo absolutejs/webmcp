@@ -1,3 +1,4 @@
+import { serverTools } from "./transport";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { createHash } from "./stable";
@@ -159,9 +160,26 @@ export const createWebMcpRegistry = (options: WebMcpRegistryOptions = {}) => {
     tool: WebMcpTool<Schema, Static<NoInfer<Result>>, Result>,
     registration: WebMcpRegistrationOptions = {},
   ) => {
+    const remote = serverTools.has(tool);
+    const mode = tool.execution;
+    const execute = tool.execute;
     const annotations =
       tool.annotations && Object.freeze({ ...tool.annotations });
-    options.effectCatalog?.check({ name: tool.name, annotations });
+    const policy = options.effectCatalog?.check({
+      name: tool.name,
+      annotations,
+    });
+    if (
+      remote
+        ? mode !== "server"
+        : (mode !== "read-only" && mode !== "local-ui") ||
+          (policy && (!policy.readOnly || policy.requiresApproval)) ||
+          (mode === "local-ui" &&
+            (annotations?.readOnlyHint || !options.authorize))
+    )
+      throw new WebMcpValidationError(
+        "Use a trusted read, an authorized UI-only action or the server transport",
+      );
     validateWebMcpTool(tool, options);
     validateWebMcpOrigins(registration);
     const warnings = lintWebMcpMetadata(tool);
@@ -200,6 +218,7 @@ export const createWebMcpRegistry = (options: WebMcpRegistryOptions = {}) => {
           const startedAt = new Date(started).toISOString();
           let outcome: WebMcpAuditReceipt["outcome"] = "error";
           let actionId: string | undefined;
+          let dispatched = false;
           let inputHash = "";
           try {
             signal.throwIfAborted();
@@ -255,9 +274,10 @@ export const createWebMcpRegistry = (options: WebMcpRegistryOptions = {}) => {
                 { kind: "denied", toolName: registrationName },
               );
             }
-            const output = await withCancellation(signal, () =>
-              tool.execute(input as never, { signal }),
-            );
+            const output = await withCancellation(signal, () => {
+              dispatched = true;
+              return execute(input as never, { signal });
+            });
             signal.throwIfAborted();
             const serialized = jsonText(output, "WebMCP tool output");
             if (
@@ -278,19 +298,34 @@ export const createWebMcpRegistry = (options: WebMcpRegistryOptions = {}) => {
             outcome = "success";
             return result;
           } catch (error) {
-            if (signal.aborted) outcome = "cancelled";
-            throw error;
+            if (signal.aborted) {
+              outcome =
+                dispatched && mode !== "read-only" ? "uncertain" : "cancelled";
+              throw new DOMException("Execution aborted", "AbortError");
+            }
+            if (
+              error instanceof WebMcpAuthorizationError ||
+              error instanceof WebMcpValidationError
+            )
+              throw error;
+            throw new Error("WebMCP execution failed");
           } finally {
             const finished = Date.now();
-            await options.onAudit?.({
-              ...(actionId ? { actionId } : {}),
-              durationMs: finished - started,
-              finishedAt: new Date(finished).toISOString(),
-              inputHash,
-              outcome,
-              startedAt,
-              toolName: registrationName,
-            });
+            try {
+              await options.onAudit?.({
+                ...(actionId ? { actionId } : {}),
+                durationMs: finished - started,
+                finishedAt: new Date(finished).toISOString(),
+                inputHash,
+                outcome,
+                startedAt,
+                toolName: registrationName,
+              });
+            } catch {
+              try {
+                await options.onAuditFailure?.();
+              } catch {}
+            }
           }
         },
         inputSchema: tool.inputSchema,

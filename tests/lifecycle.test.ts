@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Type } from "typebox";
 import {
   bootstrapWebMcpHttpActions,
+  createWebMcpEffectCatalog,
   createWebMcpHttpProjectionDocument,
   createWebMcpRegistry,
   createWebMcpTestContext,
@@ -16,6 +17,13 @@ const descriptor = {
 };
 const manifest = createWebMcpHttpProjectionDocument([descriptor]);
 const base = {
+  effectCatalog: createWebMcpEffectCatalog([
+    {
+      transportName: descriptor.name,
+      risk: "R0",
+      authorization: { effects: ["read"] },
+    },
+  ]),
   actionBasePath: "/api/owner/webmcp/actions/",
   manifestPath: "/api/owner/webmcp",
   origin: "https://example.org",
@@ -39,6 +47,7 @@ test("cancelling pending approval settles promptly, audits once and skips the ha
   });
   await registry.register({
     ...descriptor,
+    execution: "read-only" as const,
     execute: () => {
       calls++;
       return { id: "ok" };
@@ -162,6 +171,7 @@ test("checks the serialized output the agent actually receives", async () => {
   });
   await registry.register({
     ...descriptor,
+    execution: "read-only" as const,
     execute: () => ({ id: "project", toJSON: () => ({ id: 100 }) }),
   });
   await expect(context.executeTool(descriptor.name, {})).rejects.toThrow(

@@ -28,6 +28,7 @@ import {
 import { createWebMcpActionServer } from "../src/server";
 
 const session = {
+  tenantId: "tenant",
   sessionId: "s1",
   actor: { userId: "u1", agentId: "a1", scopes: ["send"] },
 };
@@ -52,6 +53,7 @@ test("a conflicting or unknown tool is rejected before projection and batch regi
   let registrations = 0;
   modelContext.addEventListener("toolchange", () => registrations++);
   const descriptor = {
+    execution: "read-only" as const,
     name: "preview",
     annotations: { readOnlyHint: true },
     description: "Read a preview",
@@ -70,7 +72,11 @@ test("a conflicting or unknown tool is rejected before projection and batch regi
   ).toThrow("absent");
 });
 
-const fixture = async (cap = 10, stacked = false) => {
+const fixture = async (
+  cap = 10,
+  stacked = false,
+  ledger?: import("@absolutejs/reliability").ToolLedger<unknown>,
+) => {
   const agencyStore = createMemoryAgencyStore(),
     credentials = createInMemoryWebAuthnCredentialStore();
   let now = Date.now(),
@@ -105,6 +111,16 @@ const fixture = async (cap = 10, stacked = false) => {
   };
   const calls: object[] = [];
   const server = createWebMcpActionServer({
+    authorizeWrite: async ({ session, actionId }) => ({
+      approval: {
+        tenant: session.tenantId,
+        account: session.actor.userId,
+        businessKey: "ticket",
+        authorizationId: actionId,
+        expiresAt: Date.now() + 60000,
+      },
+      ledger: ledger ?? { durable: true, execute: (_, run) => run("test-key") },
+    }),
     actions: [
       { ...read, inputSchema: schema, run },
       { ...send, inputSchema: schema, run },
@@ -252,12 +268,14 @@ test.each([false, true])(
 test("the HTTP adapter completes a bound 428 through the configured confirmation route", async () => {
   const f = await fixture();
   const descriptor = {
+    execution: "read-only" as const,
     name: "send",
     description: "Send the request",
     inputSchema: { ...schema },
   };
   const calls: string[] = [];
   const handles = createWebMcpHttpActionTools({
+    effectCatalog: createWebMcpEffectCatalog([send]),
     origin: "https://example.org",
     actionBasePath: "/actions/",
     tools: [descriptor],
@@ -289,6 +307,7 @@ test("the HTTP adapter completes a bound 428 through the configured confirmation
   let prompted = false;
   const decision = await f.start();
   const wrong = createWebMcpHttpActionTools({
+    effectCatalog: createWebMcpEffectCatalog([send]),
     origin: "https://example.org",
     actionBasePath: "/actions/",
     tools: [descriptor],
@@ -305,3 +324,107 @@ test("the HTTP adapter completes a bound 428 through the configured confirmation
   );
   expect(prompted).toBe(false);
 });
+
+test("approval is tenant bound and cancellation stops dispatch", async () => {
+  const f = await fixture(),
+    p = await f.start(),
+    proof = f.assertion(p.publicKey.challenge);
+  await expect(
+    f.server.confirm({ ...session, tenantId: "other" }, p.actionId, proof),
+  ).rejects.toThrow();
+  await expect(
+    f.server.confirm(session, p.actionId, proof, AbortSignal.abort()),
+  ).rejects.toThrow();
+  expect(f.calls).toHaveLength(0);
+  await f.server.confirm(session, p.actionId, proof);
+  expect(f.calls).toHaveLength(1);
+});
+test("UI actions require explicit policy and a failing observer cannot replace success", async () => {
+  const modelContext = createWebMcpTestContext();
+  let calls = 0,
+    failures = 0;
+  const tool = {
+    execution: "local-ui" as const,
+    name: "preview",
+    description: "Show local preview",
+    inputSchema: schema,
+    execute: () => ++calls,
+  };
+  await expect(
+    createWebMcpRegistry({ modelContext, allowUnreviewed: true }).register(
+      tool,
+    ),
+  ).rejects.toThrow();
+  const api = createWebMcpRegistry({
+    modelContext,
+    authorize: () => ({ kind: "allow" }),
+    onAudit() {
+      throw Error("private fixture");
+    },
+    onAuditFailure() {
+      failures++;
+    },
+  });
+  await expect(
+    api.register({ ...tool, execution: "server" }),
+  ).rejects.toThrow();
+  await api.register(tool);
+  expect(await modelContext.executeTool("preview", { to: "a" })).toBe(1);
+  expect([calls, failures]).toEqual([1, 1]);
+});
+
+import { SQL } from "bun";
+import {
+  createPostgresToolLedger,
+  TOOL_LEDGER_SCHEMA_SQL,
+} from "@absolutejs/reliability";
+const db = process.env.WEBMCP_TOOL_TEST_DB;
+test.skipIf(!db)(
+  "independent passkeys for the same intent share one PostgreSQL receipt",
+  async () => {
+    if (!db?.includes("@127.0.0.1:"))
+      throw Error("Expected ephemeral database");
+    const sql = new SQL(db);
+    try {
+      await sql.unsafe(TOOL_LEDGER_SCHEMA_SQL).simple();
+      const saved = new Map<string, unknown>();
+      const ledger = createPostgresToolLedger<unknown>({
+        tenant: "tenant",
+        account: "u1",
+        results: {
+          async save(k, v) {
+            saved.set(k, v);
+          },
+          async load(k) {
+            return saved.get(k);
+          },
+        },
+        runner: {
+          transaction: (fn) =>
+            sql.begin((tx) =>
+              fn({
+                query: async (q, v = []) => ({
+                  rows: await tx.unsafe(q, [...v]),
+                }),
+              }),
+            ),
+        },
+      });
+      const first = await fixture(10, false, ledger),
+        second = await fixture(10, false, ledger);
+      for (const f of [first, second]) {
+        const p = await f.start();
+        expect(
+          await f.server.confirm(
+            session,
+            p.actionId,
+            f.assertion(p.publicKey.challenge),
+          ),
+        ).toMatchObject({ kind: "executed", result: { to: "one" } });
+      }
+      expect(first.calls.length + second.calls.length).toBe(1);
+    } finally {
+      await sql.close();
+    }
+  },
+);

@@ -19,6 +19,7 @@ export type WebMcpTool<
 > = {
   annotations?: WebMcpAnnotations;
   description: string;
+  execution: "read-only" | "local-ui" | "server";
   outputSchema?: Result;
   execute: (
     input: WebMcpToolInput<Schema>,
@@ -79,7 +80,13 @@ export type WebMcpAuditReceipt = {
   durationMs: number;
   finishedAt: string;
   inputHash: string;
-  outcome: "success" | "denied" | "approval-required" | "cancelled" | "error";
+  outcome:
+    | "success"
+    | "denied"
+    | "approval-required"
+    | "cancelled"
+    | "uncertain"
+    | "error";
   startedAt: string;
   toolName: string;
 };
@@ -99,6 +106,7 @@ export type WebMcpRegistryOptions = {
   maxOutputBytes?: number;
   metadataPolicy?: "reject" | "warn";
   modelContext?: WebMcpModelContext;
+  onAuditFailure?: () => void | Promise<void>;
   onAudit?: (receipt: WebMcpAuditReceipt) => Promise<void> | void;
   onMetadataWarning?: (warnings: string[], toolName: string) => void;
 };

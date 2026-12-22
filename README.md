@@ -13,7 +13,7 @@ spec-shaped test context.
 
 ```ts
 import { createWebMcpRegistry } from "@absolutejs/webmcp";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 
 const tools = createWebMcpRegistry({
   authorize: ({ name, input, annotations }) =>
@@ -22,12 +22,13 @@ const tools = createWebMcpRegistry({
 });
 
 await tools.register({
-  name: "support.create",
-  title: "Create support ticket",
-  description: "Create a support ticket after the user confirms the request.",
+  name: "support.preview",
+  title: "Preview support ticket",
+  description: "Preview a draft without sending it.",
   inputSchema: Type.Object({ subject: Type.String({ maxLength: 100 }) }),
   annotations: { readOnlyHint: false, untrustedContentHint: true },
-  execute: ({ subject }) => createTicket(subject),
+  execution: "read-only",
+  execute: ({ subject }) => ({ subject }),
 });
 ```
 
@@ -112,6 +113,8 @@ still requires the server's current session, resource, and domain checks.
 
 ```ts
 const mounted = await bootstrapWebMcpHttpActions({
+  effectCatalog: createWebMcpEffectCatalog(applicationActions),
+  approval: { confirmPath: "/actions/confirm", requestAssertion },
   manifestPath: "/api/owner/webmcp",
   actionBasePath: "/api/owner/webmcp/actions/",
   formats: {
@@ -187,6 +190,7 @@ import { slidingWindow } from "@absolutejs/rate-limit/core";
 
 const actions = createWebMcpActionServer({
   actions: applicationActions,
+  authorizeWrite: grantForVerifiedAction,
   authorize: canActOnResource,
   agency,
   actionStore, // same store used by agency
@@ -266,3 +270,11 @@ A check fails after 3 failures in a row, or when half of 5 or more fail. Refused
 ## License
 
 Business Source License 1.1. Production use is free except offering it as a competing hosted MCP or WebMCP gateway or tool-hosting service; see the Additional Use Grant in [LICENSE](./LICENSE). Converts to Apache 2.0 on December 9, 2030.
+
+## Migrating to 0.4
+
+Classify local tools with `execution: "read-only"` or `"local-ui"`. UI actions require an explicit authorizer and must affect only transient display state. Do not use local handlers for remote writes, paid calls or persistent changes. These declarations are trusted host code, not a browser sandbox. Use the supplied HTTP projection with an independent host effect catalog. Show the exact action and arguments in trusted UI before requesting a passkey. Treat page content as untrusted.
+
+Set `tenantId` from the authenticated session. Outstanding challenges must be reissued. For server writes, configure `authorizeWrite({session, actionId, name, input, signal})` to return `{approval, ledger}` after passkey verification. Apply Reliability 0.2.3 TOOL_LEDGER_SCHEMA_SQL and use createPostgresToolLedger with a primary transaction runner and protected exact JSON storage. Bind tenant to session.tenantId and account to session.actor.userId. Supply a single-use authorizationId, expiresAt in Unix milliseconds and a stable businessKey scoped to the approved action, destination and version. Keep that key for the same intent across tabs and retries. An actionId alone cannot identify duplicate intents.
+
+Forward the third handler argument's idempotencyKey and signal. Pass the request signal to invoke and confirm. An interrupted dispatch can be uncertain. Fence workers, verify the destination and use pending and resolve to confirm the exact result or document no effect before a fresh grant. Browser audit hooks are observational. Use onAuditFailure for telemetry and the server ledger for recovery.

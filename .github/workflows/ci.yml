@@ -13,9 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
+      - uses: absolutejs/scripts/publishing/patched-bun@d44e01d3a37760f46aa54cbb693d427cbd04afa2
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
