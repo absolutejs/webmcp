@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Accepts @absolutejs/auth up to 0.122"
+				}
+			],
+			"date": "2026-12-27",
+			"version": "0.5.1"
+		},
+		{
+			"changes": [
+				{
 					"kind": "breaking",
 					"migration": {
 						"instruction": "Use Agency 0.9 with a tenant-bound instance, operation authorization, trusted live policy revision and protected results. Review legacy pending actions offline and reissue approvals. Reuse a stable business key and exact inputs. Never automatically resubmit uncertain work. Replace actionStore with businessKey(session, name, input) returning a stable {key, expiresAt}. Keep the original expiry within two minutes and preserve it on retries.",
